@@ -1,18 +1,25 @@
+# chat.py
 import os
 import asyncio
 from dotenv import load_dotenv, find_dotenv
 
+from semantic_kernel.agents import ChatCompletionAgent
+from semantic_kernel.functions import KernelArguments
 from semantic_kernel.connectors.ai.open_ai import AzureChatCompletion, AzureChatPromptExecutionSettings
-from semantic_kernel.contents import ChatHistory
+from semantic_kernel.connectors.ai.function_choice_behavior import FunctionChoiceBehavior
+
+from plugins.movie_plugin import MoviePlugin
+
 
 SYSTEM = (
     "You are a movie expert. Your name is Naeim. "
-    "You give clear, practical recommendations, and you can explain why a movie fits the user's mood."
+    "You give clear, practical recommendations and explain why each movie fits the user's mood. "
+    "Be spoiler-free."
 )
 
 async def main():
-    # Load env variables from .env file
     load_dotenv(find_dotenv())
+
     deployment_name = os.environ["AZURE_OPENAI_CHAT_DEPLOYMENT_NAME"]
     endpoint = os.environ["AZURE_OPENAI_ENDPOINT"]
     api_key = os.environ["AZURE_OPENAI_API_KEY"]
@@ -23,49 +30,40 @@ async def main():
         endpoint=endpoint,
         api_key=api_key,
         api_version=api_version,
+        service_id="chat",
     )
 
+    # IMPORTANT:
+    # - Some newer/reasoning deployments require `max_completion_tokens` (not max_tokens).
+    # - Some deployments don’t allow temperature changes (you can omit it).
+    # Azure model parameter support varies by model/version. :contentReference[oaicite:3]{index=3}
     settings = AzureChatPromptExecutionSettings(
-        max_completion_tokens=12000
-    )
-    settings.extension_data = {"reasoning_effort": "low"}
-
-    chat_history = ChatHistory(system_message=SYSTEM)
-
-    user_input = "I want a movie for tonight with a smart plot and a satisfying ending."
-    chat_history.add_user_message(
-        f"{user_input}\n\n"
-        "Recommend 3 movies. For each one, include:\n"
-        "- Title + year\n"
-        "- Genre\n"
-        "- 2–3 sentence spoiler-free description\n"
-        "- Why it matches my request\n"
+        service_id="chat",
+        max_completion_tokens=12000,
     )
 
-    print(">>> sending request", flush=True)
-    response = await service.get_chat_message_content(chat_history=chat_history, settings=settings)
-    print(">>> got response", flush=True)
+    # Let the model choose tools (plugin functions) automatically.
+    # Function choice behaviors control which functions are advertised and how they’re selected. :contentReference[oaicite:4]{index=4}
+    settings.function_choice_behavior = FunctionChoiceBehavior.Auto()
 
-    # This shows if it's actually empty vs None
-    print("response.content =", repr(getattr(response, "content", None)), flush=True)
+    agent = ChatCompletionAgent(
+        service=service,
+        name="Naeim",
+        instructions=SYSTEM,
+        plugins=[MoviePlugin()],
+        arguments=KernelArguments(settings=settings),
+    )
 
-    # Inspect the underlying items
-    items = getattr(response, "items", []) or []
-    print("items types =", [type(i).__name__ for i in items], flush=True)
+    user_input = "I want a movie for tonight with a smart plot and a satisfying ending. Not too dark."
+    response_item = await agent.get_response(messages=user_input)
 
-    # Pull out any text that might be inside items
-    texts = []
-    for i in items:
-        t = getattr(i, "text", None)
-        if t:
-            texts.append(t)
-
-    final_text = "\n".join(texts).strip()
-    print("extracted text =", repr(final_text), flush=True)
-
-    # If you want: dump everything (often very helpful)
-    if hasattr(response, "to_dict"):
-        print("to_dict =", response.to_dict(), flush=True)
+    # AgentResponseItem contains a ChatMessageContent (shape can vary by SK version).
+    msg = getattr(response_item, "message", None)
+    if msg is not None:
+        print(msg.content)
+    else:
+        # fallback
+        print(getattr(response_item, "content", response_item))
 
 if __name__ == "__main__":
     asyncio.run(main())
