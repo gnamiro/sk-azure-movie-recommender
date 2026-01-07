@@ -3,6 +3,9 @@
 A small Python script that calls an Azure OpenAI chat deployment using **Semantic Kernel** and prints the response.
 The system prompt is set to a **movie expert named Naeim**.
 
+This project also includes a **plugin** (tool/functions) in the `plugins/` folder. The model can use these functions
+to help generate recommendations (e.g., searching a small local movie catalog).
+
 ## Requirements
 - Python 3.10+ (recommended)
 - An Azure OpenAI resource + a deployed chat model
